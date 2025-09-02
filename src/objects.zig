@@ -6,7 +6,7 @@ const vec3 = vec.vec3;
 const color = vec.vec3;
 
 //const SPHERE_ARR_LEN: usize = 125;
-const SPHERE_ARR_LEN: usize = 5;
+pub const SPHERE_ARR_LEN: usize = 3;
 
 const FUZZ_RADIUS: f64 = 1.0;
 
@@ -72,6 +72,7 @@ pub const Sphere = struct {
 
 pub const HitableList = struct {
     list: *const [SPHERE_ARR_LEN]Sphere,
+
     pub fn hit(s: HitableList, r: Ray, t_min: f64, t_max: f64, record: *HitRecord) bool {
         var tmp_rec: HitRecord = undefined;
         var hit_something = false;
@@ -139,11 +140,18 @@ pub fn scatter(r_in: Ray, rec: HitRecord, attenuation: *vec3, scattered: *Ray, r
     };
 }
 
+pub const VUP = vec3{ 0.0, 1.0, 0.0 };
+
 pub const Camera = struct {
     origin: vec3 = vec3{ 0.0, 0.0, 0.0 },
+    target: vec3 = vec3{ 0.0, 0.0, 0.0 },
+
     lower_left_deep_corner: vec3,
     horizontal: vec3,
     vertical: vec3,
+
+    vfov: f64,
+    aspect: f64,
 
     w: vec3 = vec3{ 0.0, 0.0, 0.0 },
     u: vec3 = vec3{ 0.0, 0.0, 0.0 },
@@ -151,21 +159,33 @@ pub const Camera = struct {
 
     lens_radius: f64 = 1.0,
 
-    pub fn init(lookfrom: vec3, lookat: vec3, vup: vec3, vfov: f64, aspect: f64, aperture: f64, focus_dist: f64) Camera {
+    pub fn init(
+        lookfrom: vec3,
+        lookat: vec3,
+        vup: vec3,
+        vfov: f64,
+        aspect: f64,
+        aperture: f64,
+    ) Camera {
         // degree to radians conversion
         //const theta = vfov * math.pi / 180;
         const theta = vfov;
         const half_height = math.tan(theta / 2);
         const half_width = aspect * half_height;
 
+        const focus_dist = vec.len(lookfrom - lookat);
+
         const w = vec.unit_of(lookfrom - lookat);
         const u = vec.unit_of(vec.cross(vup, w));
         const v = vec.cross(w, u);
 
-        std.debug.print("{d} {d} {d}\nlookfrom: {any}\nlookat: {any}\nvup: {any}\nw: {any}\nu: {any}\nv: {any}\n", .{ half_width, half_height, theta, lookfrom, lookat, vup, w, u, v });
-        //std.debug.print("{d} {d} {d}\n", .{ vec.len(w), vec.len(u), vec.len(v) });
         return Camera{
             .origin = lookfrom,
+            .target = lookat,
+
+            .vfov = vfov,
+            .aspect = aspect,
+
             .lower_left_deep_corner = lookfrom - vec.eq3(half_width * focus_dist) * u - vec.eq3(half_height * focus_dist) * v - vec.eq3(focus_dist) * w,
             .horizontal = vec.eq3(2 * half_width * focus_dist) * u,
             .vertical = vec.eq3(2 * half_height * focus_dist) * v,
@@ -177,6 +197,25 @@ pub const Camera = struct {
             .lens_radius = aperture / 2.0,
         };
     }
+
+    pub fn translate(s: *Camera, inc: vec3) void {
+        s.origin[0] += inc[0];
+        s.origin[1] += inc[1];
+        s.origin[2] += inc[2];
+
+        s.w = vec.unit_of(s.origin - s.target);
+        s.u = vec.unit_of(vec.cross(VUP, s.w));
+        s.v = vec.cross(s.w, s.u);
+
+        const focus_dist = vec.len(s.origin - s.target);
+        const half_height = math.tan(s.vfov / 2);
+        const half_width = s.aspect * half_height;
+
+        s.lower_left_deep_corner = s.origin - vec.eq3(half_width * focus_dist) * s.u - vec.eq3(half_height * focus_dist) * s.v - vec.eq3(focus_dist) * s.w;
+        s.horizontal = vec.eq3(2 * half_width * focus_dist) * s.u;
+        s.vertical = vec.eq3(2 * half_height * focus_dist) * s.v;
+    }
+
     pub fn init_fixed(vfov: f64, aspect: f64) Camera {
         const theta = vfov * math.pi / 180;
         const half_height = math.tan(theta / 2);

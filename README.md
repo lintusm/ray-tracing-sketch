@@ -2,7 +2,7 @@
 
 # Usage
 ```
-zig build run
+$ zig build run -Drelease-fast
 ```
 ```
 $(any image viewer) img.ppm

@@ -6,6 +6,7 @@ const color = vec.vec3;
 pub const Ray = struct {
     origin: vec3,
     direction: vec3,
+    time: f64 = 0.0,
 
     pub fn point_at_parameter(s: Ray, t: f64) vec3 {
         const scalar: vec3 = @splat(t);
