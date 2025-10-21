@@ -1,36 +1,14 @@
 const std = @import("std");
 const vec = @import("vec.zig");
-const vec3 = vec.vec3;
+const scene = @import("scenes.zig");
 const ray = @import("ray.zig");
 const obj = @import("objects.zig");
-const Sphere = obj.Sphere;
+
 const HitableList = obj.HitableList;
 const HitRecord = obj.HitRecord;
 const Camera = obj.Camera;
 
-const float = f64;
-
-pub fn color(r: ray.Ray, world: *obj.HitableList, rng: std.Random, depth: i32) vec3 {
-    var rec: HitRecord = undefined;
-    if (world.hit(r, 0.001, std.math.floatMax(f64), &rec)) {
-        var scattered: ray.Ray = undefined;
-        var attenuation: vec3 = undefined;
-        if (depth < 10 and obj.scatter(r, rec, &attenuation, &scattered, rng))
-            return attenuation * color(scattered, world, rng, depth + 1)
-        else
-            return vec3{ 0, 0, 0 };
-    } else {
-        // lerp
-        // const unit = vec.unit_of(r.direction);
-        // const t = 0.5 * (unit[1] + 1.0);
-        // return vec.eq3(1.0 - t) * vec3{ 1, 1, 1 } + vec.eq3(t) * vec3{ 0.5, 0.7, 1.0 };
-        return vec.eq3(0.8);
-    }
-}
-
-const WIN_X: u32 = 1024;
-const WIN_Y: u32 = 720;
-const ALIAS: u8 = 4;
+const vec3 = vec.vec3;
 
 pub fn main() !void {
     var prng = std.Random.DefaultPrng.init(seed: {
@@ -39,57 +17,46 @@ pub fn main() !void {
         break :seed seed;
     });
     const rng = prng.random();
+    var world = HitableList{};
+    var cam: Camera = undefined;
 
-    const hitable_spheres = [obj.SPHERE_ARR_LEN]Sphere{
-        Sphere{ .center = vec3{ 0, 0, -1 }, .radius = 0.5, .material = obj.Material{ .type = obj.MaterialType.lambertian, .albedo = vec3{ 0.1, 0.2, 0.5 } } },
-        Sphere{ .center = vec3{ 0, -100.5, -1 }, .radius = 100, .material = obj.Material{ .type = obj.MaterialType.lambertian, .albedo = vec3{ 0.8, 0.8, 0.0 } } },
-        Sphere{ .center = vec3{ 1, 0, -1 }, .radius = 0.5, .material = obj.Material{ .type = obj.MaterialType.metal, .albedo = vec3{ 0.8, 0.6, 0.2 } } },
-        //Sphere{ .center = vec3{ -1, 0, -1 }, .radius = 0.5, .material = obj.Material{ .type = obj.MaterialType.dieletric, .albedo = vec3{ 1.5, 0, 0 } } },
-        // An interesting and easy trick with dielectric spheres is to note that if you use a negative
-        // radius, the geometry is unaffected but the surface normal points inward, so it can be used
-        // as a bubble to make a hollow glass sphere:
-        //Sphere{ .center = vec3{ -1, 0, -1 }, .radius = -0.48, .material = obj.Material{ .type = obj.MaterialType.dieletric, .albedo = vec3{ 1.5, 0, 0 } } },
-    };
-    //const R = std.math.cos(std.math.pi / 4.0);
-    // const hitable_spheres = [_]obj.Sphere{
-    //     obj.Sphere{ .center = vec3{ -R, 0, -1 }, .radius = R, .material = obj.Material{ .type = obj.MaterialType.lambertian, .albedo = vec3{ 0, 0, 1 } } },
-    //     obj.Sphere{ .center = vec3{ R, 0, -1 }, .radius = R, .material = obj.Material{ .type = obj.MaterialType.lambertian, .albedo = vec3{ 1, 0, 0 } } },
-    // };
-    //const hitable_spheres = obj.random_scene(rng);
-
-    var world = HitableList{ .list = &hitable_spheres };
-
-    const lookfrom = vec3{ 0, 0, 4 };
-    const lookat = vec3{ 0, 0, -1 };
-    const aspect: f64 = @as(f64, @floatFromInt(WIN_X)) / @as(f64, @floatFromInt(WIN_Y));
-    var cam = Camera.init(
-        lookfrom,
-        lookat,
-        obj.VUP,
-        std.math.pi * 0.20,
-        aspect,
-        1.0,
-    );
-    //const cam = Camera.init_fixed(90, aspect);
-
-    // var cam = Camera{
-    //     .origin = vec3{ 0, 0, 0 },
-    //     .lower_left_deep_corner = vec3{ -2.0, -1.0, -1.0 },
-    //     .horizontal = vec3{ 4.0, 0.0, 0.0 },
-    //     .vertical = vec3{ 0.0, 2.0, 0.0 },
-    // };
+    scene.two_checker_spheres(&world, &cam, rng);
 
     try win_out(&cam, &world, rng);
+}
+
+pub fn color(r: ray.Ray, world: *HitableList, rng: std.Random, depth: i32) vec3 {
+    var rec: HitRecord = undefined;
+    if (world.hit(r, 0.001, std.math.floatMax(f64), &rec)) {
+        var scattered: ray.Ray = undefined;
+        var attenuation: vec3 = undefined;
+        const emmited = if (rec.material.type == .diffuse_light)
+            rec.material.texture.calc_texture(rec.p)
+        else
+            world.options.default_emmited;
+        if (depth < world.options.max_depth and obj.scatter(r, rec, &attenuation, &scattered, rng))
+            return emmited + attenuation * color(scattered, world, rng, depth + 1)
+        else
+            return emmited;
+    } else {
+        // lerp
+        // const unit = vec.unit_of(r.direction);
+        // const t = 0.5 * (unit[1] + 1.0);
+        // return vec.eq3(1.0 - t) * vec3{ 1, 1, 1 } + vec.eq3(t) * vec3{ 0.5, 0.7, 1.0 };
+        return world.options.background;
+    }
 }
 
 const CAM_INC: f64 = 4.0;
 
 inline fn win_out(cam: *Camera, world: *HitableList, rng: std.Random) !void {
     const rl = @import("raylib");
-    rl.initWindow(WIN_X, WIN_Y, "raytracing-in-zig");
+    rl.initWindow(scene.WIN_X, scene.WIN_Y, "raytracing-in-zig");
     defer rl.closeWindow();
 
     rl.setTargetFPS(60);
+
+    //rl.toggleFullscreen();
 
     rl.setExitKey(.q);
     var redraw = true;
@@ -123,22 +90,21 @@ inline fn win_out(cam: *Camera, world: *HitableList, rng: std.Random) !void {
 
         rl.beginDrawing();
         defer rl.endDrawing();
-
         if (!redraw) continue;
         std.debug.print("> redraw_begin\n", .{});
 
-        for (1..WIN_Y + 1) |prej| {
-            const j = WIN_Y - prej;
-            for (0..WIN_X) |i| {
+        for (1..scene.WIN_Y + 1) |prej| {
+            const j = scene.WIN_Y - prej;
+            for (0..scene.WIN_X) |i| {
                 var col = vec.zero();
-                for (0..ALIAS) |_| {
-                    const u = (@as(f64, @floatFromInt(i)) + rng.float(f64)) / @as(f64, @floatFromInt(WIN_X));
-                    const v = (@as(f64, @floatFromInt(j)) + rng.float(f64)) / @as(f64, @floatFromInt(WIN_Y));
+                for (0..scene.ALIAS) |_| {
+                    const u = (@as(f64, @floatFromInt(i)) + rng.float(f64)) / @as(f64, @floatFromInt(scene.WIN_X));
+                    const v = (@as(f64, @floatFromInt(j)) + rng.float(f64)) / @as(f64, @floatFromInt(scene.WIN_Y));
                     const r = cam.get_ray(u, v, rng);
                     col += color(r, world, rng, 0);
                 }
 
-                col /= vec.eq3(@as(f64, @floatFromInt(ALIAS)));
+                col /= vec.eq3(@as(f64, @floatFromInt(scene.ALIAS)));
                 col = vec3{
                     std.math.sqrt(col[0]),
                     std.math.sqrt(col[1]),
@@ -158,8 +124,6 @@ inline fn win_out(cam: *Camera, world: *HitableList, rng: std.Random) !void {
         std.debug.print("> redraw_done\n", .{});
         redraw = false;
     }
-
-    std.debug.print("{any}\n", .{cam});
 }
 
 fn ppm_out(cam: *Camera, world: *HitableList, rng: std.Random) !void {
@@ -169,20 +133,20 @@ fn ppm_out(cam: *Camera, world: *HitableList, rng: std.Random) !void {
     var out_text = try std.ArrayList(u8).initCapacity(arena.allocator(), 1024);
     defer out_text.deinit();
 
-    try out_text.appendSlice(try std.fmt.allocPrint(arena.allocator(), "P3\n{d} {d}\n255\n", .{ WIN_X, WIN_Y }));
+    try out_text.appendSlice(try std.fmt.allocPrint(arena.allocator(), "P3\n{d} {d}\n255\n", .{ scene.WIN_X, scene.WIN_Y }));
 
-    for (1..WIN_Y + 1) |prej| {
-        const j = WIN_Y - prej;
-        for (0..WIN_X) |i| {
+    for (1..scene.WIN_Y + 1) |prej| {
+        const j = scene.WIN_Y - prej;
+        for (0..scene.WIN_X) |i| {
             var col = vec.zero();
-            for (0..ALIAS) |_| {
-                const u = (@as(f64, @floatFromInt(i)) + rng.float(f64)) / @as(f64, @floatFromInt(WIN_X));
-                const v = (@as(f64, @floatFromInt(j)) + rng.float(f64)) / @as(f64, @floatFromInt(WIN_Y));
+            for (0..scene.ALIAS) |_| {
+                const u = (@as(f64, @floatFromInt(i)) + rng.float(f64)) / @as(f64, @floatFromInt(scene.WIN_X));
+                const v = (@as(f64, @floatFromInt(j)) + rng.float(f64)) / @as(f64, @floatFromInt(scene.WIN_Y));
                 const r = cam.*.get_ray(u, v, rng);
                 col += color(r, world, rng, 0);
             }
 
-            col /= vec.eq3(@as(f64, @floatFromInt(ALIAS)));
+            col /= vec.eq3(@as(f64, @floatFromInt(scene.ALIAS)));
             col = vec3{
                 std.math.sqrt(col[0]),
                 std.math.sqrt(col[1]),

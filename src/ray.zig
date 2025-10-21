@@ -20,6 +20,33 @@ pub fn gradient_color(r: Ray) vec3 {
     return vec.eq3(1.0 - t) * color{ 1.0, 1.0, 1.0 } + vec.eq3(t) * color{ 0.5, 0.7, 1.0 };
 }
 
+pub const aabb = struct {
+    min: vec3,
+    max: vec3,
+
+    pub fn hit(s: aabb, r: Ray, tmin: *f64, tmax: *f64) bool {
+        for (0..3) |i| {
+            const invD = 1.0 / r.direction[i];
+            const A = (s.min[i] - r.origin[i]) * invD;
+            const B = (s.max[i] - r.origin[i]) * invD;
+
+            var t0: f64 = if (A < B) A else B;
+            var t1: f64 = if (A > B) A else B;
+
+            if (invD < 0.0) {
+                const tmp = t0;
+                t0 = t1;
+                t1 = tmp;
+            }
+
+            tmin.* = if (t0 > tmin.*) t0 else tmin.*;
+            tmax.* = if (t1 < tmax.*) t1 else tmax.*;
+            if (tmax <= tmin) return false;
+        }
+        return true;
+    }
+};
+
 // pub fn sphere_color(r: Ray) vec3 {
 //     const t = hit_sphere(vec3{ 0, 0, -2.0 }, 0.5, r);
 //     if (t > 0.0) {
