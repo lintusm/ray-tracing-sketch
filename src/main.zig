@@ -20,7 +20,7 @@ pub fn main() !void {
     var world = HitableList{};
     var cam: Camera = undefined;
 
-    scene.rect(&world, &cam, rng);
+    scene.shading_trig(&world, &cam, rng);
 
     try win_out(&cam, &world, rng);
 }

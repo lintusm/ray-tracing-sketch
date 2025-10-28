@@ -32,12 +32,13 @@ pub const TextureType = enum {
     Checkers,
     Perlin,
     Image,
+    Shading,
 };
 pub const Texture = struct {
     color: color = vec3{ 0, 0, 0 },
-    alter_color: ?vec3 = null,
-    type: TextureType = .Simple,
+    alter_colors: ?[3]vec3 = null,
     perlin: ?ut.Perlin = null,
+    type: TextureType = .Simple,
 
     pub fn calc_texture(s: Texture, p: vec3) vec3 {
         switch (s.type) {
@@ -45,7 +46,7 @@ pub const Texture = struct {
                 return s.color;
             },
             .Checkers => {
-                const acolor = s.alter_color orelse color{ 0, 0, 0 };
+                const acolor = if (s.alter_colors) |c| c[0] else color{ 0, 0, 0 };
                 const sines = std.math.sin(p[0] * 10) * std.math.sin(p[1] * 10) * std.math.sin(p[2] * 10);
 
                 if (sines < 0) return s.color else return acolor;
@@ -62,6 +63,9 @@ pub const Texture = struct {
             },
             .Image => {
                 return vec3{ 1, 1, 0 };
+            },
+            .Shading => {
+                return vec3{ 0, 0, 0 };
             },
         }
     }
@@ -564,15 +568,20 @@ pub const Triangle = struct {
         const qvec = vec.cross(tvec, v0v1);
         const v = vec.dot(r.direction, qvec) * idet;
         if (v < 0 or u + v > 1) return false;
-
-        const t = vec.dot(v0v2, qvec) * idet;
+        const t = 1 - (u + v);
+        //const t = vec.dot(v0v2, qvec) * idet;
         const P = s.vertexes[0] * vec.eq3(u) + s.vertexes[1] * vec.eq3(v) + s.vertexes[2] * vec.eq3(t);
         const x = vec.dot(P - r.origin, r.direction);
         if (x > t_max or x < t_min) return false;
         rec.*.t = x;
         rec.*.p = P;
-        rec.*.material = s.material;
         rec.*.normal = vec.eq3(0);
+        if (s.material.texture.type == .Shading) {
+            const sh = s.material.texture.alter_colors.?;
+            rec.*.material = Material{ .type = .lambertian, .texture = Texture{ .color = vec.eq3(t) * sh[0] + vec.eq3(u) * sh[1] + vec.eq3(v) * sh[2] } };
+        } else {
+            rec.*.material = s.material;
+        }
         return true;
     }
 };

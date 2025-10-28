@@ -23,6 +23,51 @@ pub const WIN_X: u32 = 800;
 pub const WIN_Y: u32 = 400;
 pub const ALIAS: u32 = 80;
 
+pub inline fn shading_trig(world: *Scene, cam: *Camera, rng: std.Random) void {
+    _ = rng;
+    const lookfrom = vec3{ 0, 2, 8 };
+    const lookat = vec3{ 0, 2, 0 };
+    const aspect: f64 = @as(f64, @floatFromInt(WIN_X)) / @as(f64, @floatFromInt(WIN_Y));
+    cam.* = Camera.init(lookfrom, lookat, vec3{ 0, 1, 0 }, std.math.pi / 8.0, aspect, 0.0, 10.0, 0.0, 1.0);
+
+    world.options.background = vec.eq3(1);
+    world.triangle_list = &[_]Triangle{
+        Triangle{
+            .vertexes = [3]vec3{
+                vec3{ 3, 1, 0 },
+                vec3{ 2, 3, 0 },
+                vec3{ 1, 1, 0 },
+            },
+            .material = Material{
+                .texture = Texture{
+                    .type = .Shading,
+                    .alter_colors = [3]vec3{
+                        vec3{ 0, 0, 1 },
+                        vec3{ 1, 0, 0 },
+                        vec3{ 0, 1, 0 },
+                    },
+                },
+            },
+        },
+        Triangle{
+            .vertexes = [3]vec3{
+                vec3{ -1, 1, 0 },
+                vec3{ -2, 3, 0 },
+                vec3{ -3, 1, 0 },
+            },
+            .material = Material{
+                .texture = Texture{
+                    .type = .Shading,
+                    .alter_colors = [3]vec3{
+                        vec3{ 1, 0, 0 },
+                        vec3{ 0, 1, 0 },
+                        vec3{ 0, 0, 1 },
+                    },
+                },
+            },
+        },
+    };
+}
 pub inline fn axis_lines(world: *Scene, cam: *Camera, rng: std.Random) void {
     _ = rng;
     const lookfrom = vec3{ 2, 0, 4 };
