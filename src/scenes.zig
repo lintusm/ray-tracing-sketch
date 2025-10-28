@@ -23,6 +23,69 @@ pub const WIN_X: u32 = 800;
 pub const WIN_Y: u32 = 400;
 pub const ALIAS: u32 = 80;
 
+pub inline fn axis_lines(world: *Scene, cam: *Camera, rng: std.Random) void {
+    _ = rng;
+    const lookfrom = vec3{ 2, 0, 4 };
+    const lookat = vec3{ 0, 0, 0 };
+    const aspect: f64 = @as(f64, @floatFromInt(WIN_X)) / @as(f64, @floatFromInt(WIN_Y));
+    cam.* = Camera.init(lookfrom, lookat, vec3{ 0, 1, 0 }, std.math.pi / 8.0, aspect, 0.0, 10.0, 0.0, 1.0);
+
+    world.options.background = vec.eq3(1);
+    world.lines = &[_]obj.Line{
+        .{
+            .p = vec3{ 10, 0, 0 },
+            .b = vec3{ -10, 0, 0 },
+        },
+        .{
+            .p = vec3{ 0, 10, 0 },
+            .b = vec3{ 0, -10, 0 },
+        },
+        .{
+            .p = vec3{ 0, 0, 10 },
+            .b = vec3{ 0, 0, -10 },
+        },
+    };
+}
+pub inline fn double_disk(world: *Scene, cam: *Camera, rng: std.Random) void {
+    _ = rng;
+    const lookfrom = vec3{ 4, 2, 8 };
+    const lookat = vec3{ 0, 2, 0 };
+    const aspect: f64 = @as(f64, @floatFromInt(WIN_X)) / @as(f64, @floatFromInt(WIN_Y));
+    cam.* = Camera.init(lookfrom, lookat, vec3{ 0, 1, 0 }, std.math.pi / 8.0, aspect, 0.0, 10.0, 0.0, 1.0);
+
+    world.options.background = vec.eq3(0.8);
+    world.circles = &[_]obj.Circle{
+        .{
+            .center = vec3{ 0, 2, 1 },
+            .normal = vec3{ 0, 0, -1 },
+            .radius = 1,
+            .mat = Material{
+                .texture = Texture{
+                    .color = .{ 1, 0, 0 },
+                },
+                .type = .lambertian,
+            },
+        },
+        .{
+            .center = vec3{ 0, 2, 0 },
+            .normal = vec3{ 0, 0, -1 },
+            .radius = 2,
+            .mat = Material{
+                .texture = Texture{
+                    .color = .{ 0, 0, 1 },
+                },
+                .type = .lambertian,
+            },
+        },
+    };
+
+    world.lines = &[_]obj.Line{
+        obj.Line{
+            .p = vec3{ 0, 0, 10 },
+            .b = vec3{ 0, 0, -10 },
+        },
+    };
+}
 pub inline fn two_checker_spheres(world: *Scene, cam: *Camera, rng: std.Random) void {
     _ = rng;
     const lookfrom = vec3{ 13, 2, 3 };
@@ -237,23 +300,43 @@ pub fn rect(world: *Scene, cam: *Camera, rng: std.Random) void {
     const aspect: f64 = @as(f64, @floatFromInt(WIN_X)) / @as(f64, @floatFromInt(WIN_Y));
     cam.* = Camera.init(lookfrom, lookat, obj.VUP, std.math.pi / 4.0, aspect, 0.0, 10.0, 0.0, 1.0);
 
-    const mat = Material{
-        .type = .lambertian,
-        .texture = Texture{
-            .color = vec3{ 0, 0, 1 },
-        },
-    };
-
     world.*.rects = &[_]Rect{
-        Rect.init(vec3{ 0, 4, 0 }, vec3{ 4, 2, 0 }, mat),
+        Rect.init(
+            vec3{ -2, 4, 0 },
+            vec3{ -4, 4, 0 },
+            vec3{ -2, 3, 0 },
+            vec3{ -4, 3, 0 },
+            Material{ .texture = Texture{ .color = vec3{ 1, 0, 1 } } },
+        ),
+        Rect.init(
+            vec3{ 2, 4, 0 },
+            vec3{ 4, 4, 0 },
+            vec3{ 2, 3, 0 },
+            vec3{ 4, 3, 0 },
+            Material{ .texture = Texture{ .color = vec3{ 1, 1, 0 } } },
+        ),
+        Rect.init(
+            vec3{ 0, 2, 1 },
+            vec3{ 2, 2, 1 },
+            vec3{ 0, -2, -4 },
+            vec3{ 2, -2, -4 },
+            Material{ .texture = Texture{ .color = vec3{ 0, 1, 0 } } },
+        ),
+        Rect.init(
+            vec3{ 0, 2, 1 },
+            vec3{ -2, 2, 1 },
+            vec3{ 0, -2, -4 },
+            vec3{ -2, -2, -4 },
+            Material{ .texture = Texture{ .color = vec3{ 0, 1, 1 } } },
+        ),
     };
-    for (world.rects.?) |r| for (r.triangles) |e| std.debug.print("{any}\n", .{e});
+    //for (world.rects.?) |r| for (r.triangles) |e| std.debug.print("{any}\n", .{e});
 }
 
 pub fn cube(world: *Scene, cam: *Camera, rng: std.Random) void {
     _ = rng;
     world.options.background = vec.eq3(0.4);
-    const lookfrom = vec3{ -8, 4, 10 };
+    const lookfrom = vec3{ 2, 4, 10 };
     const lookat = vec3{ 0, 0, 0 };
     const aspect: f64 = @as(f64, @floatFromInt(WIN_X)) / @as(f64, @floatFromInt(WIN_Y));
     cam.* = Camera.init(lookfrom, lookat, obj.VUP, std.math.pi / 4.0, aspect, 0.0, 10.0, 0.0, 1.0);

@@ -20,7 +20,7 @@ pub fn main() !void {
     var world = HitableList{};
     var cam: Camera = undefined;
 
-    scene.two_checker_spheres(&world, &cam, rng);
+    scene.rect(&world, &cam, rng);
 
     try win_out(&cam, &world, rng);
 }

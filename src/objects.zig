@@ -85,6 +85,63 @@ pub const Material = struct {
         };
     }
 };
+
+pub const Line = struct {
+    p: vec3,
+    b: vec3,
+    mat: Material = Material{
+        .texture = Texture{
+            .color = vec3{ 0, 0, 0 },
+        },
+        .type = .lambertian,
+    },
+
+    pub fn hit(s: Line, r: Ray, tmin: f64, tmax: f64, rec: *HitRecord) bool {
+        // FIX:
+        const e0 = s.p - r.origin;
+        const e1 = s.b - r.origin;
+        const D = vec.cross(e0, e1);
+        if (@abs(vec.dot(D, e1) - 1) < 0.01) return false;
+        const ldot = @abs(vec.dot(e0, e1));
+        const pdot = @abs(vec.dot(e0, r.direction));
+        if (pdot > ldot) return false;
+
+        const t = vec.dot(e1, r.direction);
+        if (t < tmin or t > tmax) return false;
+
+        rec.*.t = t;
+        rec.*.p = r.point_at_parameter(t);
+        rec.material = s.mat;
+
+        return true;
+    }
+};
+
+pub const Circle = struct {
+    center: vec3,
+    normal: vec3,
+    radius: f64,
+    mat: Material,
+
+    pub fn hit(s: Circle, r: Ray, tmin: f64, tmax: f64, rec: *HitRecord) bool {
+        if (@abs(vec.dot(r.direction, s.normal)) == 1) return false;
+
+        const t = (vec.dot(s.normal, s.center - r.origin)) / vec.dot(s.normal, r.direction);
+        if (t < tmin or t > tmax) return false;
+
+        const P = r.point_at_parameter(t);
+
+        if (vec.len_squared(P - s.center) > s.radius * s.radius) return false;
+
+        rec.*.normal = s.normal;
+        rec.*.t = t;
+        rec.*.p = P;
+        rec.*.material = s.mat;
+
+        return true;
+    }
+};
+
 pub const AxisAlignBox = struct {
     pmin: vec3,
     pmax: vec3,
@@ -223,35 +280,32 @@ pub const YZRectangle = struct {
     }
 };
 
+pub const Polygon = struct {
+    vertexes: []const vec3,
+    face_index: []const usize,
+    vertex_index: []const usize,
+    num_faces: usize,
+};
+
+pub const TriangleMesh = struct {
+    vertexes: []const vec3,
+    vertex_index: []const usize,
+    num_faces: usize,
+};
+
 pub const Rect = struct {
     triangles: [2]Triangle,
 
-    pub fn init(p: vec3, d: vec3, mat: Material) Rect {
-        var dmat = mat;
-        dmat.texture = Texture{ .color = vec3{ 0, 1, 1 } };
+    pub inline fn init(a: vec3, b: vec3, c: vec3, d: vec3, comptime mat: Material) Rect {
         return Rect{ .triangles = [2]Triangle{
-            Triangle{ .material = dmat, .vertexes = [3]vec3{
-                p,
-                vec3{ p[0], d[1], p[2] },
-                vec3{ d[0], p[1], d[2] },
-            } },
-            Triangle{ .material = mat, .vertexes = [3]vec3{
-                vec3{ p[0], d[1], p[2] },
-                d,
-                vec3{ d[0], p[1], d[2] },
-            } },
+            Triangle{ .material = mat, .vertexes = [3]vec3{ d, b, c } },
+            Triangle{ .material = mat, .vertexes = [3]vec3{ b, c, a } },
         } };
-    }
-
-    pub fn hit(s: Rect, r: Ray, tmin: f64, tmax: f64, rec: *HitRecord) bool {
-        for (s.triangles) |t| if (t.hit(r, tmin, tmax, rec)) return true;
-        return false;
     }
 };
 
 pub const Box = struct {
     triangles: [12]Triangle,
-
     pub inline fn dbox(x: f64, y: f64, z: f64, w: f64, h: f64, d: f64) Box {
         const xmat = Material{
             .type = .lambertian,
@@ -492,8 +546,6 @@ pub const Triangle = struct {
     vertexes: [3]vec3,
     material: Material,
     pub fn hit(s: Triangle, r: Ray, t_min: f64, t_max: f64, rec: *HitRecord) bool {
-        _ = t_min;
-        _ = t_max;
         // moller-trumbore algorithm
         // NOTE: would be better to c1ache the barycentric variables
         const v0v1 = s.vertexes[1] - s.vertexes[0];
@@ -513,13 +565,14 @@ pub const Triangle = struct {
         const v = vec.dot(r.direction, qvec) * idet;
         if (v < 0 or u + v > 1) return false;
 
-        //const t = vec.dot(v0v2, qvec) * idet;
-        //const P = s.vertexes[0] * vec.eq3(u) + s.vertexes[1] * vec.eq3(v) + s.vertexes[2] * vec.eq3(tb);
-        //if (t > t_max or t < t_min) return false;
-        //rec.*.t = v;
-        rec.*.p = tvec;
+        const t = vec.dot(v0v2, qvec) * idet;
+        const P = s.vertexes[0] * vec.eq3(u) + s.vertexes[1] * vec.eq3(v) + s.vertexes[2] * vec.eq3(t);
+        const x = vec.dot(P - r.origin, r.direction);
+        if (x > t_max or x < t_min) return false;
+        rec.*.t = x;
+        rec.*.p = P;
         rec.*.material = s.material;
-        //rec.*.normal = vec.eq3(0);
+        rec.*.normal = vec.eq3(0);
         return true;
     }
 };
@@ -624,7 +677,13 @@ pub const Sphere = struct {
 pub const HitableList = struct {
     sphere_list: ?[]const Sphere = null,
     linear_sphere_list: ?[]const LinearMovingSphere = null,
+    circles: ?[]const Circle = null,
+    lines: ?[]const Line = null,
+
     triangle_list: ?[]const Triangle = null,
+    polygons: ?[]const Polygon = null,
+
+    // NOTE: eventually substitute for polygons
     xy_rect: ?[]const XYRectangle = null,
     xz_rect: ?[]const XZRectangle = null,
     yz_rect: ?[]const YZRectangle = null,
@@ -643,6 +702,29 @@ pub const HitableList = struct {
         var tmp_rec: HitRecord = undefined;
         var hit_something = false;
         var closest_so_far = t_max;
+
+        if (s.polygons) |list| for (list) |ob| {
+            if (@hasField(Polygon, "hit") and ob.hit(r, t_min, closest_so_far, &tmp_rec)) {
+                hit_something = true;
+                closest_so_far = tmp_rec.t;
+                record.* = tmp_rec;
+            }
+        };
+
+        if (s.lines) |list| for (list) |ob| {
+            if (ob.hit(r, t_min, closest_so_far, &tmp_rec)) {
+                hit_something = true;
+                closest_so_far = tmp_rec.t;
+                record.* = tmp_rec;
+            }
+        };
+        if (s.circles) |list| for (list) |ob| {
+            if (ob.hit(r, t_min, closest_so_far, &tmp_rec)) {
+                hit_something = true;
+                closest_so_far = tmp_rec.t;
+                record.* = tmp_rec;
+            }
+        };
 
         if (s.sphere_list) |list| for (list) |ob| {
             if (ob.hit(r, t_min, closest_so_far, &tmp_rec)) {
