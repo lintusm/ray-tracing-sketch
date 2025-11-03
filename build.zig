@@ -1,7 +1,7 @@
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
+    const target = b.standardTargetOptions(.{ .default_target = .{} });
     const optimize = b.standardOptimizeOption(.{});
     const lib_mod = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
@@ -30,14 +30,14 @@ pub fn build(b: *std.Build) void {
         .root_module = exe_mod,
     });
 
-    const raylib_dep = b.dependency("raylib", .{ .target = target });
-    const raylib = raylib_dep.module("raylib");
-    const raygui = raylib_dep.module("raygui");
-    const raylib_artifact = raylib_dep.artifact("raylib");
-
-    exe.linkLibrary(raylib_artifact);
-    exe.root_module.addImport("raylib", raylib);
-    exe.root_module.addImport("raygui", raygui);
+    // const raylib_dep = b.dependency("raylib", .{ .target = target });
+    // const raylib = raylib_dep.module("raylib");
+    // const raygui = raylib_dep.module("raygui");
+    // const raylib_artifact = raylib_dep.artifact("raylib");
+    //
+    // exe.linkLibrary(raylib_artifact);
+    // exe.root_module.addImport("raylib", raylib);
+    // exe.root_module.addImport("raygui", raygui);
 
     b.installArtifact(exe);
 

@@ -20,7 +20,6 @@ const FUZZ_RADIUS: f64 = 2.0;
 pub const HitRecord = struct {
     p: vec3,
     normal: vec3,
-    // x at the position of the hit
     t: f64,
     u: f64,
     v: f64,
@@ -32,7 +31,7 @@ pub const TextureType = enum {
     Checkers,
     Perlin,
     Image,
-    Shading,
+    Interpolate,
 };
 pub const Texture = struct {
     color: color = vec3{ 0, 0, 0 },
@@ -64,8 +63,8 @@ pub const Texture = struct {
             .Image => {
                 return vec3{ 1, 1, 0 };
             },
-            .Shading => {
-                return vec3{ 0, 0, 0 };
+            .Interpolate => {
+                return vec3{ 1, 1, 0 };
             },
         }
     }
@@ -81,7 +80,7 @@ pub const MaterialType = enum {
 
 pub const Material = struct {
     type: MaterialType = .lambertian,
-    texture: Texture,
+    texture: Texture = Texture{},
 
     pub inline fn l(r: f64, g: f64, b: f64) Material {
         return Material{
@@ -102,20 +101,21 @@ pub const Line = struct {
 
     pub fn hit(s: Line, r: Ray, tmin: f64, tmax: f64, rec: *HitRecord) bool {
         // FIX:
-        const e0 = s.p - r.origin;
-        const e1 = s.b - r.origin;
-        const D = vec.cross(e0, e1);
-        if (@abs(vec.dot(D, e1) - 1) < 0.01) return false;
-        const ldot = @abs(vec.dot(e0, e1));
-        const pdot = @abs(vec.dot(e0, r.direction));
-        if (pdot > ldot) return false;
+        const e0 = s.b - r.origin;
+        const e1 = s.p - r.origin;
+        const D = vec.cross(e0, r.direction);
+        if (vec.dot(D, r.direction) != 0) return false;
+
+        const ldot = vec.dot(e0, r.direction);
+        const rdot = vec.dot(e1, r.direction);
+
+        if ((ldot < 0 and rdot > 0) or (ldot > 0 and rdot < 0)) return false;
 
         const t = vec.dot(e1, r.direction);
         if (t < tmin or t > tmax) return false;
 
         rec.*.t = t;
-        rec.*.p = r.point_at_parameter(t);
-        rec.material = s.mat;
+        //rec.material = s.mat;
 
         return true;
     }
@@ -152,6 +152,28 @@ pub const AxisAlignBox = struct {
     xy_rect: [2]XYRectangle,
     xz_rect: [2]XZRectangle,
     yz_rect: [2]YZRectangle,
+
+    pub inline fn dbox(p0: vec3, p1: vec3) AxisAlignBox {
+        const yzmat = Material{ .texture = Texture{ .color = vec3{ 1, 0, 0 } } };
+        const xymat = Material{ .texture = Texture{ .color = vec3{ 0, 1, 0 } } };
+        const xzmat = Material{ .texture = Texture{ .color = vec3{ 0, 0, 1 } } };
+        return AxisAlignBox{
+            .pmin = p0,
+            .pmax = p1,
+            .xy_rect = .{
+                .{ .x0 = p0[0], .x1 = p1[0], .y0 = p0[1], .y1 = p1[1], .k = p1[2], .mat = xymat },
+                .{ .x0 = p0[0], .x1 = p1[0], .y0 = p0[1], .y1 = p1[1], .k = p0[2], .mat = xymat, .reverse_normal = true },
+            },
+            .xz_rect = .{
+                .{ .x0 = p0[0], .x1 = p1[0], .z0 = p0[2], .z1 = p1[2], .k = p1[1], .mat = xzmat },
+                .{ .x0 = p0[0], .x1 = p1[0], .z0 = p0[2], .z1 = p1[2], .k = p0[1], .mat = xzmat, .reverse_normal = true },
+            },
+            .yz_rect = .{
+                .{ .y0 = p0[1], .y1 = p1[1], .z0 = p0[2], .z1 = p1[2], .k = p1[0], .mat = yzmat, .reverse_normal = true },
+                .{ .y0 = p0[1], .y1 = p1[1], .z0 = p0[2], .z1 = p1[2], .k = p0[0], .mat = yzmat, .reverse_normal = true },
+            },
+        };
+    }
 
     pub inline fn init(p0: vec3, p1: vec3, mat: Material) AxisAlignBox {
         return AxisAlignBox{
@@ -284,17 +306,73 @@ pub const YZRectangle = struct {
     }
 };
 
+// TODO:
 pub const Polygon = struct {
     vertexes: []const vec3,
     face_index: []const usize,
     vertex_index: []const usize,
     num_faces: usize,
 };
+// NOTE: row oriented rotation matrix
+pub inline fn transform_vertexes(vertex_arr: []const vec3, len: usize, tvec: vec3, rmat: [3]vec3) [len]vec3 {
+    var res: [len]vec3 = undefined;
+    for (vertex_arr, 0..) |v, i| {
+        const t = vec3{
+            tvec[0] + rmat[0][0] * v[0] + rmat[1][0] * v[1] + rmat[2][0] * v[2],
+            tvec[1] + rmat[0][1] * v[0] + rmat[1][1] * v[1] + rmat[2][1] * v[2],
+            tvec[2] + rmat[0][2] * v[0] + rmat[1][2] * v[1] + rmat[2][2] * v[2],
+        };
+        res[i] = t;
+    }
+    return res;
+}
 
 pub const TriangleMesh = struct {
     vertexes: []const vec3,
-    vertex_index: []const usize,
+    vertex_index: []const [3]usize,
     num_faces: usize,
+
+    pub inline fn points(s: TriangleMesh, col: vec3) []Sphere {
+        var pts: [12]Sphere = undefined;
+        for (s.vertexes, 0..) |vs, i| pts[i] = Sphere.Point(vs, col);
+        return &pts;
+    }
+    // intended for debug purposes
+    pub inline fn dfaces(s: TriangleMesh) []Triangle {
+        var triangles: [12]Triangle = undefined;
+        for (s.vertex_index, 0..) |tvs, i| {
+            const mat = switch (i) {
+                0, 1, 6, 7 => Material{ .texture = Texture{ .color = vec3{ 0, 0, 1 } } },
+                2, 3, 8, 9 => Material{ .texture = Texture{ .color = vec3{ 1, 0, 0 } } },
+                4, 5, 10, 11 => Material{ .texture = Texture{ .color = vec3{ 0, 1, 0 } } },
+                else => unreachable,
+            };
+            triangles[i] = Triangle{
+                .vertexes = [3]vec3{
+                    s.vertexes[tvs[0]],
+                    s.vertexes[tvs[1]],
+                    s.vertexes[tvs[2]],
+                },
+                .material = mat,
+            };
+        }
+        return &triangles;
+    }
+    pub inline fn faces(s: TriangleMesh, mat: Material) []Triangle {
+        // TODO: Review num faces
+        var triangles: [12]Triangle = undefined;
+        for (s.vertex_index, 0..) |tvs, i| {
+            triangles[i] = Triangle{
+                .vertexes = [3]vec3{
+                    s.vertexes[tvs[0]],
+                    s.vertexes[tvs[1]],
+                    s.vertexes[tvs[2]],
+                },
+                .material = mat,
+            };
+        }
+        return &triangles;
+    }
 };
 
 pub const Rect = struct {
@@ -568,15 +646,17 @@ pub const Triangle = struct {
         const qvec = vec.cross(tvec, v0v1);
         const v = vec.dot(r.direction, qvec) * idet;
         if (v < 0 or u + v > 1) return false;
-        const t = 1 - (u + v);
-        //const t = vec.dot(v0v2, qvec) * idet;
+        const t = vec.dot(v0v2, qvec) * idet;
         const P = s.vertexes[0] * vec.eq3(u) + s.vertexes[1] * vec.eq3(v) + s.vertexes[2] * vec.eq3(t);
         const x = vec.dot(P - r.origin, r.direction);
         if (x > t_max or x < t_min) return false;
         rec.*.t = x;
         rec.*.p = P;
+        rec.*.u = u;
+        rec.*.v = v;
+
         rec.*.normal = vec.eq3(0);
-        if (s.material.texture.type == .Shading) {
+        if (s.material.texture.type == .Interpolate) {
             const sh = s.material.texture.alter_colors.?;
             rec.*.material = Material{ .type = .lambertian, .texture = Texture{ .color = vec.eq3(t) * sh[0] + vec.eq3(u) * sh[1] + vec.eq3(v) * sh[2] } };
         } else {
@@ -646,6 +726,14 @@ pub const Sphere = struct {
     radius: f64,
     material: Material,
 
+    pub inline fn Point(pos: vec3, col: vec3) Sphere {
+        return Sphere{
+            .center = pos,
+            .radius = 0.04,
+            .material = Material{ .texture = Texture{ .color = col } },
+        };
+    }
+
     pub fn hit(s: Sphere, r: Ray, t_min: f64, t_max: f64, rec: *HitRecord) bool {
         const oc = r.origin - s.center;
         const a = vec.dot(r.direction, r.direction);
@@ -687,10 +775,11 @@ pub const HitableList = struct {
     sphere_list: ?[]const Sphere = null,
     linear_sphere_list: ?[]const LinearMovingSphere = null,
     circles: ?[]const Circle = null,
+
     lines: ?[]const Line = null,
 
     triangle_list: ?[]const Triangle = null,
-    polygons: ?[]const Polygon = null,
+    //polygons: ?[]const Polygon = null,
 
     // NOTE: eventually substitute for polygons
     xy_rect: ?[]const XYRectangle = null,
@@ -712,14 +801,13 @@ pub const HitableList = struct {
         var hit_something = false;
         var closest_so_far = t_max;
 
-        if (s.polygons) |list| for (list) |ob| {
-            if (@hasField(Polygon, "hit") and ob.hit(r, t_min, closest_so_far, &tmp_rec)) {
+        if (s.triangle_list) |list| for (list) |ob| {
+            if (ob.hit(r, t_min, closest_so_far, &tmp_rec)) {
                 hit_something = true;
                 closest_so_far = tmp_rec.t;
                 record.* = tmp_rec;
             }
         };
-
         if (s.lines) |list| for (list) |ob| {
             if (ob.hit(r, t_min, closest_so_far, &tmp_rec)) {
                 hit_something = true;

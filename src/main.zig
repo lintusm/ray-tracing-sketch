@@ -10,19 +10,23 @@ const Camera = obj.Camera;
 
 const vec3 = vec.vec3;
 
+const fwinx: f64 = @floatFromInt(scene.WIN_X);
+const fwiny: f64 = @floatFromInt(scene.WIN_Y);
+
 pub fn main() !void {
     var prng = std.Random.DefaultPrng.init(seed: {
         var seed: u64 = undefined;
         try std.posix.getrandom(std.mem.asBytes(&seed));
         break :seed seed;
     });
+
     const rng = prng.random();
     var world = HitableList{};
     var cam: Camera = undefined;
 
-    scene.shading_trig(&world, &cam, rng);
+    scene.cube(&world, &cam, rng);
 
-    try win_out(&cam, &world, rng);
+    try ppm_out(&cam, &world, rng);
 }
 
 pub fn color(r: ray.Ray, world: *HitableList, rng: std.Random, depth: i32) vec3 {
@@ -49,7 +53,8 @@ pub fn color(r: ray.Ray, world: *HitableList, rng: std.Random, depth: i32) vec3 
 
 const CAM_INC: f64 = 4.0;
 
-inline fn win_out(cam: *Camera, world: *HitableList, rng: std.Random) !void {
+fn win_out(cam: *Camera, world: *HitableList, rng: std.Random) !void {
+    // TODO: optimize
     const rl = @import("raylib");
     rl.initWindow(scene.WIN_X, scene.WIN_Y, "raytracing-in-zig");
     defer rl.closeWindow();
@@ -98,18 +103,14 @@ inline fn win_out(cam: *Camera, world: *HitableList, rng: std.Random) !void {
             for (0..scene.WIN_X) |i| {
                 var col = vec.zero();
                 for (0..scene.ALIAS) |_| {
-                    const u = (@as(f64, @floatFromInt(i)) + rng.float(f64)) / @as(f64, @floatFromInt(scene.WIN_X));
-                    const v = (@as(f64, @floatFromInt(j)) + rng.float(f64)) / @as(f64, @floatFromInt(scene.WIN_Y));
+                    const u = (@as(f64, @floatFromInt(i)) + rng.float(f64)) / fwinx;
+                    const v = (@as(f64, @floatFromInt(j)) + rng.float(f64)) / fwiny;
                     const r = cam.get_ray(u, v, rng);
                     col += color(r, world, rng, 0);
                 }
 
                 col /= vec.eq3(@as(f64, @floatFromInt(scene.ALIAS)));
-                col = vec3{
-                    std.math.sqrt(col[0]),
-                    std.math.sqrt(col[1]),
-                    std.math.sqrt(col[2]),
-                };
+                col = vec3{ std.math.sqrt(col[0]), std.math.sqrt(col[1]), std.math.sqrt(col[2]) };
 
                 const ir: u8 = @intFromFloat(255.99 * col[0]);
                 const ig: u8 = @intFromFloat(255.99 * col[1]);
@@ -130,36 +131,34 @@ fn ppm_out(cam: *Camera, world: *HitableList, rng: std.Random) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
 
-    var out_text = try std.ArrayList(u8).initCapacity(arena.allocator(), 1024);
-    defer out_text.deinit();
+    var out_text = try std.ArrayList(u8).initCapacity(arena.allocator(), scene.WIN_X * scene.WIN_Y);
+    defer out_text.deinit(arena.allocator());
 
-    try out_text.appendSlice(try std.fmt.allocPrint(arena.allocator(), "P3\n{d} {d}\n255\n", .{ scene.WIN_X, scene.WIN_Y }));
+    try out_text.appendSlice(arena.allocator(), try std.fmt.allocPrint(arena.allocator(), "P3\n{d} {d}\n255\n", .{ scene.WIN_X, scene.WIN_Y }));
 
     for (1..scene.WIN_Y + 1) |prej| {
         const j = scene.WIN_Y - prej;
         for (0..scene.WIN_X) |i| {
             var col = vec.zero();
             for (0..scene.ALIAS) |_| {
-                const u = (@as(f64, @floatFromInt(i)) + rng.float(f64)) / @as(f64, @floatFromInt(scene.WIN_X));
-                const v = (@as(f64, @floatFromInt(j)) + rng.float(f64)) / @as(f64, @floatFromInt(scene.WIN_Y));
+                const u = (@as(f64, @floatFromInt(i)) + rng.float(f64)) / fwinx;
+                const v = (@as(f64, @floatFromInt(j)) + rng.float(f64)) / fwiny;
                 const r = cam.*.get_ray(u, v, rng);
                 col += color(r, world, rng, 0);
             }
 
             col /= vec.eq3(@as(f64, @floatFromInt(scene.ALIAS)));
-            col = vec3{
-                std.math.sqrt(col[0]),
-                std.math.sqrt(col[1]),
-                std.math.sqrt(col[2]),
-            };
+            col = vec3{ std.math.sqrt(col[0]), std.math.sqrt(col[1]), std.math.sqrt(col[2]) };
 
             const ir: i32 = @intFromFloat(255.99 * col[0]);
             const ig: i32 = @intFromFloat(255.99 * col[1]);
             const ib: i32 = @intFromFloat(255.99 * col[2]);
 
-            try out_text.appendSlice(try std.fmt.allocPrint(arena.allocator(), "{d} {d} {d}\n", .{ ir, ig, ib }));
+            const st = try std.fmt.allocPrint(arena.allocator(), "{d} {d} {d}\n", .{ ir, ig, ib });
+            try out_text.appendSlice(arena.allocator(), st);
         }
     }
+
     var file = try std.fs.cwd().createFile("img.ppm", .{});
     defer file.close();
     try file.writeAll(out_text.items);

@@ -19,10 +19,129 @@ const Texture = obj.Texture;
 const vec3 = @Vector(3, f64);
 const Scene = obj.HitableList;
 
-pub const WIN_X: u32 = 800;
-pub const WIN_Y: u32 = 400;
-pub const ALIAS: u32 = 80;
+pub const WIN_X: u32 = 1200;
+pub const WIN_Y: u32 = 300;
+pub const ALIAS: u32 = 3;
 
+pub inline fn cube(world: *Scene, cam: *Camera, rng: std.Random) void {
+    _ = rng;
+    world.options.background = vec.eq3(1);
+    const lookfrom = vec3{ 0, 0, 10 };
+    const lookat = vec3{ 0, 0, 0 };
+    const aspect: f64 = @as(f64, @floatFromInt(WIN_X)) / @as(f64, @floatFromInt(WIN_Y));
+    cam.* = Camera.init(lookfrom, lookat, obj.VUP, std.math.pi / 4.0, aspect, 0.0, 10.0, 0.0, 1.0);
+
+    const n = 2;
+    const t = std.math.pi / 6.0;
+    const sin = @sin(t);
+    const cos = @cos(t);
+
+    const va = [8]vec3{
+        vec3{ -n, n, n },
+        vec3{ n, n, n },
+        vec3{ n, -n, n },
+        vec3{ -n, -n, n },
+
+        vec3{ -n, n, -n },
+        vec3{ n, n, -n },
+        vec3{ n, -n, -n },
+        vec3{ -n, -n, -n },
+    };
+    const rva: [8]vec3 = obj.transform_vertexes(
+        &va,
+        8,
+        vec3{ 0, 0, 0 },
+        [3]vec3{
+            vec3{ cos, 0, -sin },
+            vec3{ 0, 1, 0 },
+            vec3{ sin, 0, cos },
+        },
+    );
+
+    // assumes vertex order:
+    // front
+    // 0 1
+    // 2 3
+    // back
+    // 4 5
+    // 6 7
+    const mesh = obj.TriangleMesh{
+        .vertexes = &va,
+        .vertex_index = &[12][3]usize{
+            // front
+            [3]usize{ 0, 3, 2 },
+            [3]usize{ 0, 2, 1 },
+
+            // right
+            [3]usize{ 2, 1, 5 },
+            [3]usize{ 2, 6, 5 },
+
+            // top
+            [3]usize{ 0, 1, 5 },
+            [3]usize{ 0, 5, 4 },
+
+            // back
+            [3]usize{ 5, 4, 7 },
+            [3]usize{ 5, 7, 6 },
+
+            //left
+            [3]usize{ 0, 3, 7 },
+            [3]usize{ 0, 7, 4 },
+
+            // bot
+            [3]usize{ 3, 2, 7 },
+            [3]usize{ 2, 6, 7 },
+        },
+        // TODO: Review num faces
+        .num_faces = 0,
+    };
+
+    _ = mesh;
+
+    const tmesh = obj.TriangleMesh{
+        .vertexes = &rva,
+        .vertex_index = &[12][3]usize{
+            // front
+            [3]usize{ 0, 3, 2 },
+            [3]usize{ 0, 2, 1 },
+
+            // right
+            [3]usize{ 2, 1, 5 },
+            [3]usize{ 2, 6, 5 },
+
+            // top
+            [3]usize{ 0, 1, 5 },
+            [3]usize{ 0, 5, 4 },
+
+            // back
+            [3]usize{ 5, 4, 7 },
+            [3]usize{ 5, 7, 6 },
+
+            //left
+            [3]usize{ 0, 3, 7 },
+            [3]usize{ 0, 7, 4 },
+
+            // bot
+            [3]usize{ 3, 2, 7 },
+            [3]usize{ 2, 6, 7 },
+        },
+        // TODO: Review num faces
+        .num_faces = 0,
+    };
+    //world.sphere_list = mesh.points(vec3{ 0, 0, 0 });
+
+    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
+    const allocator = gpa.allocator();
+    defer if (gpa.deinit() == .leak) @panic("Memory leak\n");
+
+    var list = std.ArrayList(Triangle).initCapacity(allocator, 24) catch std.process.exit(1);
+    list.appendSlice(allocator, tmesh.dfaces()) catch std.process.exit(0);
+    //list.appendSlice(allocator, mesh.dfaces()) catch std.process.exit(0);
+
+    world.triangle_list = list.toOwnedSlice(allocator) catch std.process.exit(1);
+
+    //mesh.faces(Material{ .texture = Texture{ .color = vec3{ 0, 1, 0 } } });
+}
 pub inline fn shading_trig(world: *Scene, cam: *Camera, rng: std.Random) void {
     _ = rng;
     const lookfrom = vec3{ 0, 2, 8 };
@@ -30,7 +149,7 @@ pub inline fn shading_trig(world: *Scene, cam: *Camera, rng: std.Random) void {
     const aspect: f64 = @as(f64, @floatFromInt(WIN_X)) / @as(f64, @floatFromInt(WIN_Y));
     cam.* = Camera.init(lookfrom, lookat, vec3{ 0, 1, 0 }, std.math.pi / 8.0, aspect, 0.0, 10.0, 0.0, 1.0);
 
-    world.options.background = vec.eq3(1);
+    world.options.background = vec.eq3(0.8);
     world.triangle_list = &[_]Triangle{
         Triangle{
             .vertexes = [3]vec3{
@@ -40,7 +159,7 @@ pub inline fn shading_trig(world: *Scene, cam: *Camera, rng: std.Random) void {
             },
             .material = Material{
                 .texture = Texture{
-                    .type = .Shading,
+                    .type = .Interpolate,
                     .alter_colors = [3]vec3{
                         vec3{ 0, 0, 1 },
                         vec3{ 1, 0, 0 },
@@ -57,7 +176,7 @@ pub inline fn shading_trig(world: *Scene, cam: *Camera, rng: std.Random) void {
             },
             .material = Material{
                 .texture = Texture{
-                    .type = .Shading,
+                    .type = .Interpolate,
                     .alter_colors = [3]vec3{
                         vec3{ 1, 0, 0 },
                         vec3{ 0, 1, 0 },
@@ -70,26 +189,33 @@ pub inline fn shading_trig(world: *Scene, cam: *Camera, rng: std.Random) void {
 }
 pub inline fn axis_lines(world: *Scene, cam: *Camera, rng: std.Random) void {
     _ = rng;
-    const lookfrom = vec3{ 2, 0, 4 };
+    const lookfrom = vec3{ 0, 0, 20 };
     const lookat = vec3{ 0, 0, 0 };
     const aspect: f64 = @as(f64, @floatFromInt(WIN_X)) / @as(f64, @floatFromInt(WIN_Y));
     cam.* = Camera.init(lookfrom, lookat, vec3{ 0, 1, 0 }, std.math.pi / 8.0, aspect, 0.0, 10.0, 0.0, 1.0);
 
     world.options.background = vec.eq3(1);
+
     world.lines = &[_]obj.Line{
-        .{
+        obj.Line{
             .p = vec3{ 10, 0, 0 },
             .b = vec3{ -10, 0, 0 },
         },
-        .{
-            .p = vec3{ 0, 10, 0 },
-            .b = vec3{ 0, -10, 0 },
-        },
-        .{
-            .p = vec3{ 0, 0, 10 },
-            .b = vec3{ 0, 0, -10 },
-        },
     };
+    // world.lines = &[_]obj.Line{
+    //     obj.Line{
+    //         .p = vec3{ 10, 0, 0 },
+    //         .b = vec3{ -10, 0, 0 },
+    //     },
+    //     obj.Line{
+    //         .p = vec3{ 0, 10, 0 },
+    //         .b = vec3{ 0, -10, 0 },
+    //     },
+    //     obj.Line{
+    //         .p = vec3{ 0, 0, 10 },
+    //         .b = vec3{ 0, 0, -10 },
+    //     },
+    // };
 }
 pub inline fn double_disk(world: *Scene, cam: *Camera, rng: std.Random) void {
     _ = rng;
@@ -378,20 +504,52 @@ pub fn rect(world: *Scene, cam: *Camera, rng: std.Random) void {
     //for (world.rects.?) |r| for (r.triangles) |e| std.debug.print("{any}\n", .{e});
 }
 
-pub fn cube(world: *Scene, cam: *Camera, rng: std.Random) void {
+//  Performance counter stats for 'zig build --release=fast run':
+//
+//       6,815.00 msec task-clock:u                     #    1.023 CPUs utilized
+//              0      context-switches:u               #    0.000 /sec
+//              0      cpu-migrations:u                 #    0.000 /sec
+//         34,206      page-faults:u                    #    5.019 K/sec
+// 29,377,630,582      instructions:u                   #    1.22  insn per cycle
+// 24,020,577,997      cycles:u                         #    3.525 GHz
+//  2,477,226,145      branches:u                       #  363.496 M/sec
+//     55,654,372      branch-misses:u                  #    2.25% of all branches
+//
+//    6.662016326 seconds time elapsed
+//
+//    6.439513000 seconds user
+//    0.276499000 seconds sys
+pub fn triangles(world: *Scene, cam: *Camera, rng: std.Random) void {
     _ = rng;
-    world.options.background = vec.eq3(0.4);
-    const lookfrom = vec3{ 2, 4, 10 };
-    const lookat = vec3{ 0, 0, 0 };
+    world.options.background = vec.eq3(1);
+
+    const lookfrom = vec3{ 0, 4, 10 };
+    const lookat = vec3{ 0, 4, 0 };
     const aspect: f64 = @as(f64, @floatFromInt(WIN_X)) / @as(f64, @floatFromInt(WIN_Y));
     cam.* = Camera.init(lookfrom, lookat, obj.VUP, std.math.pi / 4.0, aspect, 0.0, 10.0, 0.0, 1.0);
 
-    world.*.boxes = &[_]Box{
-        Box.dbox(0, 2, 1, 2, 2, 2),
-        //Box.dbox(-2, 2, 0, 2, 2, 2),
+    const pm = Material{ .texture = Texture{ .color = vec3{ 0, 0.4, 0.4 } } };
+    const bm = Material{ .texture = Texture{ .color = vec3{ 0.5, 0.2, 0.5 } } };
+    world.*.triangle_list = &[_]Triangle{
+        Triangle{
+            .vertexes = [3]vec3{
+                vec3{ 0, 4, 0 },
+                vec3{ 4, 0, 0 },
+                vec3{ 0, 0, 0 },
+            },
+            .material = pm,
+        },
+        Triangle{
+            .vertexes = [3]vec3{
+                vec3{ 0, 4, 0 },
+                vec3{ 0, 0, 0 },
+                vec3{ -4, 0, 0 },
+            },
+            .material = bm,
+        },
     };
 }
-pub fn triangles(world: *Scene, cam: *Camera, rng: std.Random) void {
+pub fn triangles_icon(world: *Scene, cam: *Camera, rng: std.Random) void {
     // TODO: implement triangle shading
     _ = rng;
     world.options.background = vec.eq3(0.4);
